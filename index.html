@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>kipro – إدارة المحل</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f0f12">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef2f3;--card:#fff;--tx:#14262b;--mu:#5d7278;--bd:#d5dfe1;--pr:#0b6e7f;--prt:#fff;--ok:#16793f;--bad:#c0392b;--warn:#b86200;--hd:#0f3b45;color-scheme:light}
@@ -128,6 +134,7 @@ input,select,.pkb{border-radius:10px;background:#26262c;border-color:#26262c}
 <header><div class="sy"><b>kipro</b><span id="clk" dir="ltr" style="flex:1;text-align:center;color:var(--tx);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap"></span><span id="sync"></span></div><div class="hr"><div class="sb"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="q" placeholder="ابحث عن منتج أو زبون" oninput="doSearch(this.value)"></div><div class="chip" id="chip"></div></div><nav id="nav"></nav></header>
 <main id="app"></main>
 <div class="bn" id="bn"></div>
+<div id="lg" style="display:none;position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.85);align-items:center;justify-content:center;padding:20px"><div class="card" style="width:100%;max-width:360px"><h2>تسجيل الدخول للمزامنة</h2><div class="f"><div style="grid-column:span 2"><label>البريد الإلكتروني</label><input id="lge" type="email" value="seddbba@gmail.com" dir="ltr"></div><div style="grid-column:span 2"><label>كلمة السر</label><input id="lgp" type="password" dir="ltr"></div><div style="grid-column:span 2"><button class="btn" onclick="doLogin()">دخول</button></div></div></div></div>
 <div id="toast"></div>
 <div id="edge"><i></i></div>
 <script>
@@ -161,14 +168,24 @@ function onSnap(snap){
    if(dirty){nd=mergeDb(nd,db);merged=true}}
   try{localStorage.removeItem(KEY+'_dirty')}catch(e){}}
  if(JSON.stringify(nd)!=JSON.stringify(db)){db=nd;try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}render()}if(merged)push()}
+var FBC={apiKey:"AIzaSyA6NauMvBv2lvMsnVf4iiellkuskAwdyFw",authDomain:"kipro-34.firebaseapp.com",projectId:"kipro-34",storageBucket:"kipro-34.firebasestorage.app",messagingSenderId:"342153690132",appId:"1:342153690132:web:a353cd6ec02d1cd464fb01"},unsub=null;
+function showLogin(){var e=document.getElementById('lg');if(e)e.style.display='flex'}
+function hideLogin(){var e=document.getElementById('lg');if(e)e.style.display='none'}
+function doLogin(){var em=document.getElementById('lge').value.trim(),pw=document.getElementById('lgp').value;if(!em||!pw)return toast('اكتب البريد وكلمة السر');
+ firebase.auth().signInWithEmailAndPassword(em,pw).catch(function(){toast('البريد أو كلمة السر غير صحيحة')})}
 function initSync(){
- if(!(window.claude&&claude.use)){setSync('محلي فقط',1);return}
- claude.use('db').then(function(d){
-  if(!d){setSync('محلي فقط: سجّل الدخول إلى claude.ai',1);return}
-  remote=d;setSync('جاري الاتصال...');
-  tm=setTimeout(function(){setSync('تعذر الاتصال بالسيرفر',1)},10000);
-  d.collection('shop').onSnapshot(onSnap,function(){setSync('خطأ في المزامنة',1)})
- }).catch(function(){setSync('محلي فقط',1)})}
+ if(!window.firebase){setSync('محلي فقط',1);return}
+ try{firebase.initializeApp(FBC)}catch(e){}
+ var au=firebase.auth(),fs=firebase.firestore();
+ try{fs.enablePersistence({synchronizeTabs:true}).catch(function(){})}catch(e){}
+ var se=document.getElementById('sync');if(se)se.onclick=function(){if(!au.currentUser)showLogin()};
+ au.onAuthStateChanged(function(u){
+  if(!u){remote=null;setSync('اضغط هنا لتسجيل الدخول',1);showLogin();return}
+  hideLogin();remote=fs;setSync('جاري الاتصال...');
+  clearTimeout(tm);tm=setTimeout(function(){setSync('غير متصل (محلي مؤقتاً)',1)},10000);
+  if(unsub)unsub();
+  unsub=fs.collection('shop').onSnapshot(onSnap,function(){setSync('خطأ في المزامنة',1)})
+ })}
 function $(i){return document.getElementById(i)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function n(x){return Number(x)||0}
@@ -336,14 +353,16 @@ function vSell(){
  seen.forEach(function(c){var col=cc[c]||'var(--pr)';opts+='<div class="pkh" style="color:'+col+';border-color:'+col+';background:color-mix(in srgb,'+col+' 14%,var(--card))">'+esc(c)+'</div>'+av.filter(function(p){return p.cat==c}).map(function(p){return '<div class="pki" style="'+(p.qty>0?'':'opacity:.6')+'" onclick="'+(p.qty>0?'pickP(':'restockDlg(')+p.id+')"><span>'+esc(p.name)+'</span><span class="'+(p.qty>0?'mu':'warn')+'">'+(p.qty>0?fm(p.price)+' · '+p.qty:'نفد · أضف مخزون')+'</span></div>'}).join('')});
  var tot=cart.reduce(function(a,i){return a+i.price*i.qty},0);
  var paid=st.paid==null?tot:st.paid;
- var h=(backDay&&dayDate&&dayDate!=today()?'<div class="card" style="border-color:var(--warn)"><b class="warn">ستُسجَّل هذه العملية بتاريخ '+dayDate+'</b></div>':'')+'<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><h2 style="margin:0">عملية بيع جديدة</h2><button class="btn s" onclick="backSell=1;editId=null;go(\'prod\')">+ منتج جديد</button></div>'+(opts?'<div class="f"><div style="grid-column:span 2"><label>المنتج</label><button type="button" class="pkb" id="pkb" onclick="var q=$(\'pkp\');q.style.display=q.style.display==\'block\'?\'none\':\'block\'">اختر المنتج ▾</button><div id="pkp" class="pkp">'+opts+'</div><input type="hidden" id="sp"></div><div><label>الكمية</label><input id="sq" type="number" min="1" value="1"></div><div><label>سعر الوحدة</label><input id="spr" type="number" step="any"></div><div><button class="btn" onclick="addCart()">أضف للسلة</button></div></div>':'<span class="mu">لا توجد منتجات في المخزون. أضفها من تبويب «المنتجات».</span>')+'</div>';
+ var h=(backDay&&dayDate&&dayDate!=today()?'<div class="card" style="border-color:var(--warn)"><b class="warn">ستُسجَّل هذه العملية بتاريخ '+dayDate+'</b></div>':'')+'<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><h2 style="margin:0">عملية بيع جديدة</h2><button class="btn s" onclick="backSell=1;editId=null;go(\'prod\')">+ منتج جديد</button></div>'+(opts?'<div class="f"><div style="grid-column:span 2"><label>المنتج</label><input id="psq" placeholder="اكتب اسم المنتج للبحث..." autocomplete="off" oninput="fltP(this.value)" style="margin-bottom:6px"><button type="button" class="pkb" id="pkb" onclick="var q=$(\'pkp\');q.style.display=q.style.display==\'block\'?\'none\':\'block\'">اختر المنتج ▾</button><div id="pkp" class="pkp">'+opts+'</div><input type="hidden" id="sp"></div><div><label>الكمية</label><input id="sq" type="number" min="1" value="1"></div><div><label>سعر الوحدة</label><input id="spr" type="number" step="any"></div><div><button class="btn" onclick="addCart()">أضف للسلة</button></div></div>':'<span class="mu">لا توجد منتجات في المخزون. أضفها من تبويب «المنتجات».</span>')+'</div>';
  if(cart.length){h+='<div class="card"><h2>السلة</h2><div class="w"><table>'+cart.map(function(i,k){return '<tr><td>'+esc(i.name)+'</td><td>'+i.qty+' × '+fm(i.price)+'</td><td>'+fm(i.qty*i.price)+'</td><td><button class="btn d" onclick="cart.splice('+k+',1);render()">حذف</button></td></tr>'}).join('')+'</table></div>'+
  '<div class="f" style="margin-top:10px"><div><label>الإجمالي</label><input value="'+fm(tot)+'" disabled></div><div><label>المبلغ المدفوع</label><input type="number" step="any" value="'+paid+'" oninput="st.paid=n(this.value)"></div><div><label>اسم الزبون (مطلوب عند الدين)</label><input value="'+esc(st.cust)+'" oninput="st.cust=this.value"></div><div><button class="btn" onclick="doSale()">تأكيد البيع</button></div></div></div>'}
  var last=db.sales.slice(-8).reverse();
  h+='<div class="card"><h2>آخر المبيعات</h2>'+(last.length?'<div class="w"><table>'+last.map(function(s){var r=s.total-s.paid;return '<tr><td>'+s.date+'<br><span class="mu">'+stime(s)+'</span></td><td>'+s.items.map(function(i){return esc(i.name)+'×'+i.qty}).join('، ')+'</td><td>'+fm(s.total)+'</td><td>'+(r>0?'<span class="tag bad">دين '+fm(r)+' · '+esc(s.customer)+'</span>':'')+'</td><td><button class="btn d" onclick="undo('+s.id+')">إلغاء</button></td></tr>'}).join('')+'</table></div>':'<span class="mu">لم تسجل أي عملية بيع بعد.</span>')+'</div>';
  return h}
 var cc={'جهاز استقبال':'var(--pr)','بوكس تيفي':'var(--bad)','ريموت كنترول':'var(--warn)','ملحقات':'var(--ok)','أخرى':'var(--mu)','tete':'#a855f7','سيبور':'#0ea5e9'};
-function pickP(id){var p=P(id);if(!p)return;$('sp').value=id;$('spr').value=p.price;$('pkb').textContent=p.name+' ▾';$('pkp').style.display='none'}
+function fltP(v){v=(v||'').trim().toLowerCase();var p=$('pkp');if(!p)return;p.style.display=v?'block':'none';
+ var hs=null,any=false;Array.prototype.forEach.call(p.children,function(c){if(c.className.indexOf('pkh')>=0){if(hs)hs.style.display=any?'':'none';hs=c;any=false}else{var m=!v||c.textContent.toLowerCase().indexOf(v)>=0;c.style.display=m?'':'none';if(m)any=true}});if(hs)hs.style.display=any?'':'none'}
+function pickP(id){var p=P(id);if(!p)return;$('sp').value=id;$('spr').value=p.price;$('pkb').textContent=p.name+' ▾';$('pkp').style.display='none';if($('psq'))$('psq').value=''}
 function addCart(){var p=P($('sp').value),q=n($('sq').value),pr=n($('spr').value);if(!p||q<=0)return toast('اختر المنتج وحدد الكمية');
  var inCart=cart.filter(function(i){return i.pid==p.id}).reduce(function(a,i){return a+i.qty},0);
  if(q+inCart>p.qty)return toast('الكمية المتوفرة '+p.qty+' فقط');
@@ -458,7 +477,7 @@ window.__hs=function(){last=Math.max(0,window.scrollY);set(0,false)};
 addEventListener('scroll',function(){var m=Math.max(0,document.documentElement.scrollHeight-innerHeight),y=Math.min(Math.max(0,window.scrollY),m),d=y-last;last=y;if(y<=0){if(off)set(0,true)}else{mx=mxh();set(Math.min(mx,Math.max(0,off+d)),false)}
 clearTimeout(tm);tm=setTimeout(function(){if(window.scrollY<=0){if(off)set(0,true);return}if(off>0&&off<mx)set(off>mx/2?mx:0,true)},140)},{passive:true});
 document.addEventListener('focusin',function(e){if(h.contains(e.target)&&off)set(0,true)})})();
-render();initSync();
+render();initSync();try{if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')}catch(e){}
 </script>
 </body>
 </html>
